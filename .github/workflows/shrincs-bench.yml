@@ -1,6 +1,6 @@
 name: SHRINCS bench
 on:
-  # A push has no inputs, so it always runs the 8 vCPU smoke test.
+  # A push has no inputs, so it always does the full 8 vCPU run.
   push:
     branches: [blacksmith-shrincs-bench]
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
   bench:
     runs-on: blacksmith-${{ inputs.vcpus || '8' }}vcpu-ubuntu-2404
     # Hard stop on spend. Raise it for heavy submissions.
-    timeout-minutes: ${{ inputs.mode == 'full' && 240 || 30 }}
+    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 240 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -45,13 +45,13 @@ jobs:
       - name: Setup
         run: bash scripts/blacksmith.sh setup
       - name: Verify and measure
-        if: inputs.mode == 'full'
+        if: inputs.mode != 'smoke'
         run: |
           vm="$RUNNER_TEMP/sig-verifier-vm"
           ssh -i "$vm/key" -p 2222 -o BatchMode=yes -o ServerAliveInterval=15 \
-            -o UserKnownHostsFile="$vm/known_hosts" ubuntu@127.0.0.1 'sudo bash -s' > usage.csv <<'S' &
+            -o UserKnownHostsFile="$vm/known_hosts" ubuntu@127.0.0.1 'sudo bash -s' <<'S' | tee usage.csv &
           echo "epoch,cpu_usec,anon_bytes,peak_bytes_with_cache"
-          while sleep 10; do
+          while sleep 30; do
             for d in $(find /sys/fs/cgroup/user.slice -type d -name 'sig-verify-*.service' 2>/dev/null); do
               echo "$(date +%s),$(awk '$1=="usage_usec"{print $2}' "$d/cpu.stat"),$(awk '$1=="anon"{print $2}' "$d/memory.stat"),$(cat "$d/memory.peak")"
             done
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: results-${{ inputs.vcpus || '8' }}vcpu-${{ inputs.mode || 'smoke' }}
+          name: results-${{ inputs.vcpus || '8' }}vcpu-${{ inputs.mode || 'full' }}
           path: |
             usage.csv
             scripts/score.json
