@@ -17,19 +17,19 @@ on:
         default: smoke
       commit:
         description: shrincs.golf commit to verify
-        default: 6394262f4cd9908f0afb84242d07cefb11f222b9
+        default: d6d74273d46e4497d0627163aaae1451a0a61200
 permissions:
   contents: read
 jobs:
   bench:
     runs-on: blacksmith-${{ inputs.vcpus || '4' }}vcpu-ubuntu-2404
     # Hard stop on spend. Raise it for heavy submissions.
-    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 240 }}
+    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 360 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Layr-Labs/shrincs.golf
-          ref: ${{ inputs.commit || '6394262f4cd9908f0afb84242d07cefb11f222b9' }}
+          ref: ${{ inputs.commit || 'd6d74273d46e4497d0627163aaae1451a0a61200' }}
           persist-credentials: false
       - name: Host info
         run: |
