@@ -24,7 +24,7 @@ jobs:
   bench:
     runs-on: blacksmith-${{ inputs.vcpus || '8' }}vcpu-ubuntu-2404
     # Hard stop on spend. Raise it for heavy submissions.
-    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 420 }}
+    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 345 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,11 +55,30 @@ jobs:
             for d in $(find /sys/fs/cgroup/user.slice -type d -name 'sig-verify-*.service' 2>/dev/null); do
               echo "$(date +%s),$(awk '$1=="usage_usec"{print $2}' "$d/cpu.stat"),$(awk '$1=="anon"{print $2}' "$d/memory.stat"),$(cat "$d/memory.peak")"
             done
+            {
+              echo "== $(date -u +%FT%TZ)"
+              free -m | tail -n 2
+              df -h / | tail -n 1
+              echo "processes $(ps -e --no-headers | wc -l) open files $(cat /proc/sys/fs/file-nr)"
+            } >> /root/state.log
           done
           S
           sampler=$!
           code=0; bash scripts/blacksmith.sh run || code=$?
           kill "$sampler" || true
+          # Records why the VM may stop being able to start Lean (shrincs.golf issue 1064).
+          ssh -i "$vm/key" -p 2222 -o BatchMode=yes -o ConnectTimeout=20 \
+            -o UserKnownHostsFile="$vm/known_hosts" ubuntu@127.0.0.1 'sudo bash -s' <<'S' > vm-state.txt 2>&1 || true
+          lean=$(ls /srv/sig/.elan/toolchains/*/bin/lean)
+          ls -l $lean; sha256sum $lean
+          echo "== start Lean again"; sudo -u sig $lean --version; echo "exit code $?"
+          echo "== limits"; sudo -u sig bash -c 'ulimit -a'
+          sysctl vm.overcommit_memory vm.max_map_count kernel.pid_max fs.file-max
+          grep -i commit /proc/meminfo; mount | grep -E ' / |/srv'
+          echo "== kernel log"; dmesg -T | tail -n 300
+          echo "== journal"; journalctl --no-pager -p warning -n 300
+          echo "== state every 30 s"; cat /root/state.log
+          S
           python3 - <<'P' | tee -a "$GITHUB_STEP_SUMMARY"
           rows = []
           for line in open("usage.csv"):
@@ -88,6 +107,7 @@ jobs:
           name: results-${{ inputs.vcpus || '8' }}vcpu-${{ inputs.mode || 'full' }}
           path: |
             usage.csv
+            vm-state.txt
             scripts/score.json
             .work/*/verify.log
             .work-vm-console.log
