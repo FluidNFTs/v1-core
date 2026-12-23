@@ -2,7 +2,7 @@ name: SHRINCS bench
 on:
   # A push has no inputs, so it always does the full 8 vCPU run.
   push:
-    branches: [blacksmith-shrincs-bench]
+    branches: [blacksmith-shrincs-bench-4cpu-limit]
   workflow_dispatch:
     inputs:
       vcpus:
@@ -17,19 +17,19 @@ on:
         default: smoke
       commit:
         description: shrincs.golf commit to verify
-        default: d6d74273d46e4497d0627163aaae1451a0a61200
+        default: 6394262f4cd9908f0afb84242d07cefb11f222b9
 permissions:
   contents: read
 jobs:
   bench:
     runs-on: blacksmith-${{ inputs.vcpus || '8' }}vcpu-ubuntu-2404
     # Hard stop on spend. Raise it for heavy submissions.
-    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 345 }}
+    timeout-minutes: ${{ inputs.mode == 'smoke' && 30 || 140 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Layr-Labs/shrincs.golf
-          ref: ${{ inputs.commit || 'd6d74273d46e4497d0627163aaae1451a0a61200' }}
+          ref: ${{ inputs.commit || '6394262f4cd9908f0afb84242d07cefb11f222b9' }}
           persist-credentials: false
       - name: Host info
         run: |
@@ -40,6 +40,10 @@ jobs:
         run: |
           sed -i 's/-smp 12 -m 32G/-smp 8 -m 28G/' scripts/blacksmith.sh
           grep -q -- '-smp 8 -m 28G' scripts/blacksmith.sh
+      - name: Let the verifier use 4 CPUs instead of 2
+        run: |
+          sed -i 's/sched_getaffinity(0))\[:2\]/sched_getaffinity(0))[:4]/' verifier/verify.py
+          grep -q -F 'sched_getaffinity(0))[:4]' verifier/verify.py
       - name: Start verifier VM
         run: bash scripts/blacksmith.sh start
       - name: Setup
@@ -104,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: results-${{ inputs.vcpus || '8' }}vcpu-${{ inputs.mode || 'full' }}
+          name: results-4cpu-limit-${{ inputs.vcpus || '8' }}vcpu-${{ inputs.mode || 'full' }}
           path: |
             usage.csv
             vm-state.txt
